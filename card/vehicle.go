@@ -196,8 +196,13 @@ func (card *VehicleCard) ReadFile(name []byte) ([]byte, error) {
 	return data, err
 }
 
-// Keep the 78 template for signature verification, but expose only the
-// registration template to the existing document parser.
+// SD_REGISDATA_MAX_SIZE in docs/eVehicleRegistrationAPI/eVehicleRegistrationAPI.h
+// covers both templates without file padding.
+const maxRegistrationDataSize = 4096
+
+// The 0x78 template contains the application identifier (0x4F). It is
+// signed along with the registration template (0x71 or 0x72), but only
+// the latter is passed to the document parser.
 func (card *VehicleCard) readRegistration(name []byte) ([]byte, []byte, error) {
 
 	_, err := card.selectFile(name)
@@ -217,10 +222,11 @@ func (card *VehicleCard) readRegistration(name []byte) ([]byte, []byte, error) {
 		return nil, nil, fmt.Errorf("parsing file header: %w", err)
 	}
 
-	if length > 4096-offset {
+	if length > maxRegistrationDataSize-offset {
 		return nil, nil, cardErrors.ErrInvalidLength
 	}
-	output := append([]byte(nil), header[:offset]...)
+	output := make([]byte, offset, offset+length)
+	copy(output, header[:offset])
 	start := offset
 	for length > 0 {
 		toRead := min(length, 0x64)

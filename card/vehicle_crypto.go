@@ -79,16 +79,6 @@ func (card *VehicleCard) verifyRegistration(id byte, data []byte, cert *x509.Cer
 		return x509.SHA256WithRSA, nil
 	}
 
-	// The raw signature file contains no algorithm identifier.
-	for _, alg := range []x509.SignatureAlgorithm{
-		x509.SHA256WithRSA, x509.SHA384WithRSA, x509.SHA512WithRSA,
-		x509.SHA256WithRSAPSS, x509.SHA384WithRSAPSS, x509.SHA512WithRSAPSS,
-		x509.SHA1WithRSA,
-	} {
-		if cert.CheckSignature(alg, data, sig) == nil {
-			return alg, nil
-		}
-	}
 	return 0, fmt.Errorf("registration signature mismatch or unsupported algorithm")
 }
 
@@ -97,7 +87,7 @@ func (card *VehicleCard) readCryptoBytes(offset, length uint) ([]byte, error) {
 	for uint(len(out)) < length {
 		pos := offset + uint(len(out))
 		count := min(length-uint(len(out)), 100)
-		rsp, err := card.smartCard.Transmit(buildAPDU(0, 0xb0, byte(pos>>8), byte(pos), nil, count))
+		rsp, err := readBinaryResponse(card.smartCard, pos, count)
 		if err != nil {
 			return nil, err
 		}

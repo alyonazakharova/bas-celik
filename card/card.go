@@ -95,6 +95,15 @@ func read(card Card, offset, length uint) ([]byte, error) {
 		return nil, nil
 	}
 
+	rsp, err := readBinaryResponse(card, offset, length)
+	if err != nil {
+		return nil, err
+	}
+	return rsp[:len(rsp)-2], nil
+}
+
+// readBinaryResponse retains the status bytes for callers that require success.
+func readBinaryResponse(card Card, offset, length uint) ([]byte, error) {
 	if offset >= 0xFFFF {
 		return nil, fmt.Errorf("reading binary: offset too large")
 	}
@@ -110,7 +119,7 @@ func read(card Card, offset, length uint) ([]byte, error) {
 		return nil, fmt.Errorf("reading binary: bad status code")
 	}
 
-	return rsp[:len(rsp)-2], nil
+	return rsp, nil
 }
 
 // Checks if the card response indicates no error.

@@ -71,7 +71,7 @@ func createCryptoUI() {
 		canvasObjects = append(canvasObjects, widget.NewLabel(strings.Join(lines, "\n")))
 	default:
 		state.cryptoUi = nil
-		state.shell.SetStatus("crypto.wrongCard", fmt.Errorf("unsupported card type"))
+		state.shell.SetStatus("crypto.wrongCard", fmt.Errorf("unsupported card type %T", c))
 		return
 	}
 	logger.Info(fmt.Sprintf("loaded %d certificates", len(state.certs)))

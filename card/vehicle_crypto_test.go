@@ -39,6 +39,23 @@ func (r *registrationReader) Transmit(cmd []byte) ([]byte, error) {
 	return []byte{0x6a, 0x82}, nil
 }
 
+func TestRegistrationDataSizeLimit(t *testing.T) {
+	data := make([]byte, maxRegistrationDataSize+1)
+	copy(data, []byte{0x78, 2, 0x4f, 0, 0x71, 0x82})
+	v := VehicleCard{smartCard: &registrationReader{files: map[uint16][]byte{0xd001: data}}}
+	for _, size := range []int{maxRegistrationDataSize, maxRegistrationDataSize + 1} {
+		binary.BigEndian.PutUint16(data[6:], uint16(size-8))
+		_, signed, err := v.readRegistration([]byte{0xd0, 1})
+		if size == maxRegistrationDataSize {
+			if err != nil || !bytes.Equal(signed, data[:size]) {
+				t.Fatalf("reading %d bytes: got %d bytes, error %v", size, len(signed), err)
+			}
+		} else if err == nil {
+			t.Fatal("accepted oversized registration data")
+		}
+	}
+}
+
 func TestRegistrationSignatures(t *testing.T) {
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
@@ -57,10 +74,7 @@ func TestRegistrationSignatures(t *testing.T) {
 			continue
 		}
 		digest := sha256.Sum256(data)
-		// A and C mirror the physical card. B exercises direct signing.
-		if id != 17 {
-			digest = sha256.Sum256(digest[:])
-		}
+		digest = sha256.Sum256(digest[:])
 		sig, err := rsa.SignPKCS1v15(rand.Reader, key, crypto.SHA256, digest[:])
 		if err != nil {
 			t.Fatal(err)
@@ -80,6 +94,17 @@ func TestRegistrationSignatures(t *testing.T) {
 			t.Fatalf("file %d verification failed: %v", i, result.Err)
 		}
 	}
+	// A signature over the raw templates must not pass as a signature
+	// over their SHA-256 digest.
+	digest := sha256.Sum256(v.signedData[1])
+	files[0xe011], err = rsa.SignPKCS1v15(rand.Reader, key, crypto.SHA256, digest[:])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v.RegistrationSignatures()[1].Err == nil {
+		t.Fatal("accepted a signature over the raw templates")
+	}
+
 	v.files[0][4] ^= 1
 	delete(files, 0xc011)
 	results := v.RegistrationSignatures()
