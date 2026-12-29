@@ -50,25 +50,12 @@ func createCryptoUI() {
 		}
 		state.certs = c.GetCertificates()
 	case *card.VehicleCard:
-		var lines []string
-		for i, result := range c.RegistrationSignatures() {
-			name := string(rune('A' + i))
-			status := t("crypto.unverified")
+		for i, result := range state.registration {
 			if result.Certificate != nil {
 				state.certs = append(state.certs, *result.Certificate)
-				labels = append(labels, name)
+				labels = append(labels, string(rune('A'+i)))
 			}
-			if result.Err == nil {
-				status = t("crypto.matches") + " (" + result.Algorithm.String() + ")"
-			}
-			chain := t("crypto.chainUnknown")
-			if result.ChainVerified {
-				chain = t("crypto.chainVerified")
-			}
-			lines = append(lines, name+" — "+status+" · "+chain)
 		}
-		lines = append(lines, t("crypto.vehicleScope"))
-		canvasObjects = append(canvasObjects, widget.NewLabel(strings.Join(lines, "\n")))
 	default:
 		state.cryptoUi = nil
 		state.shell.SetStatus("crypto.wrongCard", fmt.Errorf("unsupported card type %T", c))

@@ -29,6 +29,7 @@ type State struct {
 
 	cryptoUi             *fyne.Container
 	cardDocument         card.CardDocument
+	registration         [3]card.RegistrationSignature
 	selectedCert         int
 	certs                []x509.Certificate
 	certsSelectorButtons []*widget.Button

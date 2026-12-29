@@ -58,6 +58,7 @@ func documentPage(ctx context.Context, doc document.Document, insuranceDateManua
 
 		page = pageMedical(doc, insuranceDateManualUpdate)
 	case *document.VehicleDocument:
+		buttonBarObjects = append([]fyne.CanvasObject{vehicleSignatureStatus()}, buttonBarObjects...)
 		page = pageVehicle(doc)
 	}
 

@@ -57,7 +57,9 @@ func (card *VehicleCard) registrationCertificate(id byte) (*x509.Certificate, er
 
 func (card *VehicleCard) verifyRegistration(id byte, data []byte, cert *x509.Certificate) (x509.SignatureAlgorithm, error) {
 	key, ok := cert.PublicKey.(*rsa.PublicKey)
-	if !ok || key.Size() > 1024 {
+	// SD_SIGNATURE_MAX_SIZE in eVehicleRegistrationAPI.h is in bytes.
+	const maxSignatureBytes = 1024 // Supports RSA keys up to 8192 bits.
+	if !ok || key.Size() > maxSignatureBytes {
 		return 0, fmt.Errorf("unsupported registration signing key")
 	}
 	if len(data) == 0 || data[0] != 0x78 {

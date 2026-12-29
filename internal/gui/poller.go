@@ -99,6 +99,12 @@ func tryToProcessCard(cardCtx context.Context, sCard *scard.Card) bool {
 				"",
 				fmt.Errorf("reading from card: %w", err))
 		} else {
+			if c, ok := cardDoc.(*card.VehicleCard); ok {
+				results := c.RegistrationSignatures()
+				if !ifCurrentCard(cardCtx, func() { state.registration = results }) {
+					return false
+				}
+			}
 			state.shell.SetStatus("poller.documentRead", nil)
 			showDocument(cardCtx, doc)
 			loaded = true
