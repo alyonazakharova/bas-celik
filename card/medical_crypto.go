@@ -7,6 +7,7 @@ import (
 	"crypto/x509"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"io"
 
 	"go.mozilla.org/pkcs7"
@@ -22,44 +23,80 @@ type MedicalCrypto struct {
 
 // ReadCrypto reads the signed records before switching to the PKCS#15
 // application. Missing records must not prevent viewing other certificates.
-func (card *MedicalCard) ReadCrypto() MedicalCrypto {
+func (card *MedicalCard) ReadCrypto() (MedicalCrypto, error) {
 	var result MedicalCrypto
+	if err := card.InitCard(); err != nil {
+		return result, err
+	}
+
 	files := [][]byte{card.medicalDocumentFile, card.fixedPersonalFile, card.variablePersonalFile, card.variableAdminFile}
-	if card.InitCard() == nil {
-		for i, id := range []byte{5, 6, 9} {
-			record, err := card.ReadFile([]byte{0x0d, id})
-			if err != nil {
-				continue
-			}
-			signer, hashes := medicalSignature(record, uint16(0x750+i*16))
-			result.Signers[i] = signer
-			// 0D05 contains four digest slots. The middle two cover 0D01 and
-			// 0D02. 0D06 and 0D09 each contain one digest, for 0D03 and 0D04.
-			if i == 0 && len(hashes) == 4*sha256.Size {
-				result.Matches[0] = matchesMedicalFile(1, files[0], hashes[32:64])
-				result.Matches[1] = matchesMedicalFile(2, files[1], hashes[64:96])
-			} else if i > 0 {
-				result.Matches[i+1] = matchesMedicalFile(byte(i+2), files[i+1], hashes)
+	// 0D05 uses the two middle digest slots. 0D06 and 0D09 each have one.
+	records := []struct {
+		id        byte
+		tag       uint16
+		slots     int
+		firstSlot int
+		fileIDs   []byte
+	}{
+		{5, 0x750, 4, 1, []byte{1, 2}},
+		{6, 0x760, 1, 0, []byte{3}},
+		{9, 0x770, 1, 0, []byte{4}},
+	}
+	var errs []error
+	for i, r := range records {
+		record, err := card.ReadFile([]byte{0x0d, r.id})
+		if err != nil {
+			errs = append(errs, fmt.Errorf("reading 0D%02X: %w", r.id, err))
+			continue
+		}
+		signer, hashes, err := medicalSignature(record, r.tag)
+		result.Signers[i] = signer
+		if err != nil {
+			errs = append(errs, fmt.Errorf("verifying 0D%02X: %w", r.id, err))
+			continue
+		}
+		if len(hashes) != r.slots*sha256.Size {
+			errs = append(errs, fmt.Errorf("invalid digest length in 0D%02X: %d", r.id, len(hashes)))
+			continue
+		}
+		for j, id := range r.fileIDs {
+			start := (r.firstSlot + j) * sha256.Size
+			result.Matches[id-1] = matchesMedicalFile(id, files[id-1], hashes[start:start+sha256.Size])
+			if !result.Matches[id-1] {
+				errs = append(errs, fmt.Errorf("digest mismatch for 0D%02X", id))
 			}
 		}
 	}
-	result.Holder, _ = card.readHolderCertificate()
-	return result
+	holder, err := card.readHolderCertificate()
+	if err != nil {
+		errs = append(errs, fmt.Errorf("reading holder certificate: %w", err))
+	}
+	result.Holder = holder
+	return result, errors.Join(errs...)
 }
 
-func medicalSignature(record []byte, tag uint16) (*x509.Certificate, []byte) {
-	if len(record) < 4 || binary.LittleEndian.Uint16(record) != tag || int(binary.LittleEndian.Uint16(record[2:])) != len(record)-4 {
-		return nil, nil
+func medicalSignature(record []byte, tag uint16) (*x509.Certificate, []byte, error) {
+	if len(record) < 4 {
+		return nil, nil, io.ErrUnexpectedEOF
+	}
+	if binary.LittleEndian.Uint16(record) != tag {
+		return nil, nil, errors.New("unexpected signature tag")
+	}
+	if int(binary.LittleEndian.Uint16(record[2:])) != len(record)-4 {
+		return nil, nil, errors.New("invalid signature length")
 	}
 	signed, err := pkcs7.Parse(record[4:])
 	if err != nil {
-		return nil, nil
+		return nil, nil, fmt.Errorf("parsing PKCS#7: %w", err)
 	}
 	signer := signed.GetOnlySigner()
-	if signer == nil || signed.Verify() != nil {
-		return signer, nil
+	if signer == nil {
+		return nil, nil, errors.New("expected one signer")
 	}
-	return signer, signed.Content
+	if err := signed.Verify(); err != nil {
+		return signer, nil, err
+	}
+	return signer, signed.Content, nil
 }
 
 func matchesMedicalFile(id byte, data, digest []byte) bool {
@@ -81,7 +118,10 @@ func (card *MedicalCard) readHolderCertificate() (*x509.Certificate, error) {
 		return nil, err
 	}
 	header, err := read(card.smartCard, 0, 6)
-	if err != nil || len(header) != 6 {
+	if err != nil {
+		return nil, err
+	}
+	if len(header) != 6 {
 		return nil, io.ErrUnexpectedEOF
 	}
 	size := int(binary.LittleEndian.Uint16(header)) - 4
@@ -92,7 +132,10 @@ func (card *MedicalCard) readHolderCertificate() (*x509.Certificate, error) {
 	for len(compressed) < size {
 		count := min(32, size-len(compressed))
 		chunk, err := read(card.smartCard, uint(6+len(compressed)), uint(count))
-		if err != nil || len(chunk) == 0 || len(chunk) > count {
+		if err != nil {
+			return nil, err
+		}
+		if len(chunk) == 0 || len(chunk) > count {
 			return nil, io.ErrUnexpectedEOF
 		}
 		compressed = append(compressed, chunk...)
@@ -103,7 +146,10 @@ func (card *MedicalCard) readHolderCertificate() (*x509.Certificate, error) {
 	}
 	defer z.Close()
 	der, err := io.ReadAll(io.LimitReader(z, 65536))
-	if err != nil || len(der) == 65536 {
+	if err != nil {
+		return nil, err
+	}
+	if len(der) == 65536 {
 		return nil, errors.New("invalid compressed certificate")
 	}
 	return x509.ParseCertificate(der)

@@ -38,6 +38,7 @@ func ifCurrentCard(ctx context.Context, update func()) bool {
 func connectToCard(selectedReader string, ctx *scard.Context) {
 	state.mu.Lock()
 	state.cardDocument = nil
+	state.medicalCrypto.Store(nil)
 	state.cryptoUi = nil
 	state.certs = nil
 	state.selectedCert = -1
@@ -99,6 +100,12 @@ func tryToProcessCard(cardCtx context.Context, sCard *scard.Card) bool {
 				"",
 				fmt.Errorf("reading from card: %w", err))
 		} else {
+			if c, ok := cardDoc.(*card.MedicalCard); ok {
+				result, checkErr := c.ReadCrypto()
+				if !ifCurrentCard(cardCtx, func() { state.medicalCrypto.Store(&medicalCheck{result, checkErr}) }) {
+					return false
+				}
+			}
 			state.shell.SetStatus("poller.documentRead", nil)
 			showDocument(cardCtx, doc)
 			loaded = true

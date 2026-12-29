@@ -56,6 +56,9 @@ func documentPage(ctx context.Context, doc document.Document, insuranceDateManua
 			buttonBarObjects = append(buttonBarObjects, updateButton)
 		}
 
+		if check := state.medicalCrypto.Load(); check != nil {
+			buttonBarObjects = append([]fyne.CanvasObject{check.status()}, buttonBarObjects...)
+		}
 		page = pageMedical(doc, insuranceDateManualUpdate)
 	case *document.VehicleDocument:
 		page = pageVehicle(doc)

@@ -8,7 +8,9 @@ import (
 	"crypto/sha256"
 	"crypto/x509"
 	"encoding/binary"
+	"errors"
 	"math/big"
+	"strings"
 	"testing"
 	"time"
 
@@ -96,7 +98,10 @@ func TestMedicalCrypto(t *testing.T) {
 	if err := v.ReadCard(); err != nil {
 		t.Fatal(err)
 	}
-	result := v.ReadCrypto()
+	result, err := v.ReadCrypto()
+	if err != nil {
+		t.Fatal(err)
+	}
 	if result.Holder == nil || !result.Holder.Equal(cert) || result.Matches != [4]bool{true, true, true, true} {
 		t.Fatalf("failed to read holder or match signatures: %v", result.Matches)
 	}
@@ -105,8 +110,30 @@ func TestMedicalCrypto(t *testing.T) {
 	sig[len(sig)-1] ^= 1
 	delete(files, 0xd09)
 	files[0x7102] = []byte{1, 0, 0, 0, 0, 0}
-	result = v.ReadCrypto()
+	result, err = v.ReadCrypto()
+	for _, want := range []string{"0D02", "0D06", "0D09", "holder certificate"} {
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("expected %q in %v", want, err)
+		}
+	}
 	if result.Holder != nil || result.Matches != [4]bool{true, false, false, false} {
 		t.Fatalf("unexpected result for altered data, invalid signature or missing record: %v", result.Matches)
+	}
+}
+
+type unavailableMedicalChip struct {
+	Card
+	err error
+}
+
+func (c unavailableMedicalChip) Transmit([]byte) ([]byte, error) {
+	return nil, c.err
+}
+
+func TestMedicalCryptoInitError(t *testing.T) {
+	want := errors.New("reader unavailable")
+	c := MedicalCard{smartCard: unavailableMedicalChip{err: want}}
+	if _, err := c.ReadCrypto(); !errors.Is(err, want) {
+		t.Fatalf("expected reader error, got %v", err)
 	}
 }

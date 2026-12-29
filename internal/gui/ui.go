@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/x509"
 	"sync"
+	"sync/atomic"
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/app"
@@ -29,6 +30,7 @@ type State struct {
 
 	cryptoUi             *fyne.Container
 	cardDocument         card.CardDocument
+	medicalCrypto        atomic.Pointer[medicalCheck]
 	selectedCert         int
 	certs                []x509.Certificate
 	certsSelectorButtons []*widget.Button

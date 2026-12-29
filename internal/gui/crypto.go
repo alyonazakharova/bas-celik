@@ -51,7 +51,11 @@ func createCryptoUI() {
 		}
 		state.certs = c.GetCertificates()
 	case *card.MedicalCard:
-		result := c.ReadCrypto()
+		check := state.medicalCrypto.Load()
+		if check == nil {
+			break
+		}
+		result := check.result
 		add := func(cert *x509.Certificate, name string) {
 			if cert == nil {
 				return
@@ -68,19 +72,9 @@ func createCryptoUI() {
 		for i, cert := range result.Signers {
 			add(cert, fmt.Sprintf("%s %d", t("crypto.signer"), i+1))
 		}
-		var lines []string
-		for i, label := range []string{t("crypto.documentData"), t("crypto.fixedData"), t("crypto.variableData"), t("crypto.adminData")} {
-			status := t("crypto.unverified")
-			if result.Matches[i] {
-				status = t("crypto.matches")
-			}
-			lines = append(lines, label+" — "+status)
-		}
-		lines = append(lines, t("crypto.medicalScope"))
-		canvasObjects = append(canvasObjects, widget.NewLabel(strings.Join(lines, "\n")))
 	default:
 		state.cryptoUi = nil
-		state.shell.SetStatus("crypto.wrongCard", fmt.Errorf("unsupported card type"))
+		state.shell.SetStatus("crypto.wrongCard", fmt.Errorf("unsupported card type %T", c))
 		return
 	}
 	logger.Info(fmt.Sprintf("loaded %d certificates", len(state.certs)))
